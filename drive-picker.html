@@ -16,14 +16,14 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px;
+      padding: 16px;
     }
     .card {
       background: #FFFFFF;
       border: 1px solid #E2E8F0;
       border-radius: 18px;
-      padding: 24px;
-      max-width: 420px;
+      padding: 20px;
+      max-width: 440px;
       width: 100%;
       text-align: center;
       box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
@@ -36,11 +36,60 @@
       font-size: 13px;
       padding: 6px 12px;
       border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    h1 { font-size: 19px; margin: 0 0 6px; }
+    p { font-size: 13px; color: #475569; margin: 0 0 12px; line-height: 1.45; }
+    .hint {
+      font-size: 11.5px;
+      color: #64748B;
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 10px;
+      padding: 8px 10px;
       margin-bottom: 12px;
     }
-    h1 { font-size: 19px; margin: 0 0 8px; }
-    p { font-size: 13.5px; color: #475569; margin: 0 0 18px; line-height: 1.5; }
-    button {
+    .queue {
+      text-align: left;
+      max-height: 220px;
+      overflow-y: auto;
+      margin: 10px 0 14px;
+      display: none;
+    }
+    .queue-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #EEF2FF;
+      border: 1px solid #C7D2FE;
+      border-radius: 10px;
+      padding: 8px 10px;
+      margin-bottom: 6px;
+      font-size: 12.5px;
+    }
+    .queue-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+      font-weight: 600;
+      color: #1E293B;
+    }
+    .remove-btn {
+      border: 0;
+      background: #FEE2E2;
+      color: #DC2626;
+      font-weight: 700;
+      border-radius: 999px;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      margin: 0;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    button.action {
       width: 100%;
       border: 0;
       border-radius: 12px;
@@ -51,6 +100,7 @@
       margin-top: 8px;
     }
     .primary { background: #3B5BFF; color: #FFFFFF; }
+    .success { background: #059669; color: #FFFFFF; }
     .secondary { background: #F1F5F9; color: #0F172A; }
     .error { color: #DC2626; font-size: 13px; margin-top: 12px; display: none; }
   </style>
@@ -61,8 +111,13 @@
     <div class="badge">SP</div>
     <h1>Select Google Drive Files</h1>
     <p id="status">Loading Google Drive Picker…</p>
-    <button id="openBtn" class="primary" style="display:none;" onclick="openPicker()">Open Google Drive Picker</button>
-    <button class="secondary" onclick="cancelAndReturn()">Return to SpacePool</button>
+    <div class="hint" id="hint" style="display:none;">
+      On mobile, Google Picker selects 1 file per tap. Pick a file, then tap <b>+ Add Another File</b> to queue as many as you want before importing!
+    </div>
+    <div id="queue" class="queue"></div>
+    <button id="doneBtn" class="action success" style="display:none;" onclick="sendAllAndReturn()">Done — Import to SpacePool</button>
+    <button id="openBtn" class="action primary" style="display:none;" onclick="openPicker()">+ Add File from Drive</button>
+    <button class="action secondary" onclick="cancelAndReturn()">Cancel &amp; Return</button>
     <div id="err" class="error"></div>
   </div>
 
@@ -80,6 +135,7 @@
     }
 
     let pickerLoaded = false;
+    const selectedMap = new Map(); // fileId -> name
 
     function showError(msg) {
       const el = document.getElementById("err");
@@ -92,6 +148,69 @@
       window.location.href = APP_CALLBACK + "?cancelled=1";
     }
 
+    function sendAllAndReturn() {
+      const ids = Array.from(selectedMap.keys());
+      if (ids.length === 0) {
+        cancelAndReturn();
+        return;
+      }
+      document.getElementById("status").textContent = "Returning " + ids.length + " file(s) to SpacePool…";
+      const q = new URLSearchParams({
+        ids: ids.join(","),
+        accountId: accountId
+      });
+      window.location.href = APP_CALLBACK + "?" + q.toString();
+    }
+
+    function removeFile(id) {
+      selectedMap.delete(id);
+      renderQueue();
+    }
+
+    function renderQueue() {
+      const count = selectedMap.size;
+      const queueEl = document.getElementById("queue");
+      const doneBtn = document.getElementById("doneBtn");
+      const openBtn = document.getElementById("openBtn");
+
+      if (count === 0) {
+        queueEl.style.display = "none";
+        queueEl.innerHTML = "";
+        doneBtn.style.display = "none";
+        openBtn.textContent = "Open Google Drive Picker";
+        document.getElementById("status").textContent =
+          "Select photos, videos, or documents to add to SpacePool.";
+        return;
+      }
+
+      queueEl.innerHTML = "";
+      selectedMap.forEach(function (name, id) {
+        const row = document.createElement("div");
+        row.className = "queue-item";
+
+        const label = document.createElement("span");
+        label.className = "queue-name";
+        label.textContent = name || id;
+
+        const rm = document.createElement("button");
+        rm.className = "remove-btn";
+        rm.textContent = "×";
+        rm.setAttribute("aria-label", "Remove");
+        rm.onclick = function () { removeFile(id); };
+
+        row.appendChild(label);
+        row.appendChild(rm);
+        queueEl.appendChild(row);
+      });
+
+      queueEl.style.display = "block";
+      doneBtn.style.display = "block";
+      doneBtn.textContent = "Done — Import " + count + (count === 1 ? " File" : " Files") + " to SpacePool";
+      openBtn.textContent = "+ Add Another File";
+      document.getElementById("status").textContent =
+        count + (count === 1 ? " file queued." : " files queued.") + " Add more or tap Done.";
+    }
+
     function onGapiLoaded() {
       if (!accessToken || !apiKey) {
         showError("Missing session token or API key. Please open this page from the SpacePool app.");
@@ -100,9 +219,9 @@
       gapi.load("picker", {
         callback: function () {
           pickerLoaded = true;
-          document.getElementById("status").textContent =
-            "Select the photos, videos, or documents you want to manage in SpacePool.";
+          document.getElementById("hint").style.display = "block";
           document.getElementById("openBtn").style.display = "block";
+          renderQueue();
           openPicker();
         },
         onerror: function () {
@@ -116,13 +235,15 @@
       try {
         const docsView = new google.picker.DocsView(google.picker.ViewId.DOCS)
           .setIncludeFolders(true)
-          .setSelectFolderEnabled(false);
+          .setSelectFolderEnabled(false)
+          .setMode(google.picker.DocsViewMode.LIST);
 
         const builder = new google.picker.PickerBuilder()
           .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
           .setOAuthToken(accessToken)
           .setDeveloperKey(apiKey)
           .setOrigin(window.location.origin)
+          .setSize(window.innerWidth, window.innerHeight)
           .addView(docsView)
           .setCallback(pickerCallback);
 
@@ -138,21 +259,15 @@
     function pickerCallback(data) {
       if (data.action === google.picker.Action.PICKED) {
         const docs = data.docs || [];
-        const ids = docs
-          .map(function (d) { return d.id; })
-          .filter(Boolean);
-        if (ids.length === 0) {
-          cancelAndReturn();
-          return;
-        }
-        document.getElementById("status").textContent = "Returning " + ids.length + " file(s) to SpacePool…";
-        const q = new URLSearchParams({
-          ids: ids.join(","),
-          accountId: accountId
+        docs.forEach(function (d) {
+          if (d && d.id) {
+            selectedMap.set(d.id, d.name || d.id);
+          }
         });
-        window.location.href = APP_CALLBACK + "?" + q.toString();
+        renderQueue();
       } else if (data.action === google.picker.Action.CANCEL) {
-        cancelAndReturn();
+        // Stay on page so any already-queued files aren't lost
+        renderQueue();
       }
     }
   </script>
