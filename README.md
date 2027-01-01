@@ -1,0 +1,1 @@
+# aksym-static
